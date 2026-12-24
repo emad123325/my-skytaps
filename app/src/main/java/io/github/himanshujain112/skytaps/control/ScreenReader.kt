@@ -9,7 +9,7 @@ internal class LiveScreen(val view: Screen, val controls: List<AccessibilityNode
 
 private val restricted = setOf(
     "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-    "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.settings",
+    "com.android.packageinstaller", "com.google.android.packageinstaller",
     "com.android.vending.billing", "com.android.systemui.accessibility"
 )
 
@@ -28,7 +28,11 @@ internal fun PhoneService.readScreen(): LiveScreen {
     fun visit(node: AccessibilityNodeInfo, depth: Int): String {
         if (++count > 1200 || depth > 48) throw UserNotice("This screen is too complex. Try a simpler view.")
         if (node.isPassword) throw UserNotice("Private field detected. Continue by hand.")
-        if (node.isEditable && (node.isFocused || !node.text.isNullOrEmpty())) allowImage = false
+        val idHint = node.viewIdResourceName.orEmpty().lowercase()
+        val textHint = (node.hintText ?: node.contentDescription)?.toString().orEmpty().lowercase()
+        val isSearchLike = idHint.contains("search") || idHint.contains("url_bar") || idHint.contains("omnibox") ||
+            textHint.contains("search") || textHint.contains("بحث") || textHint.contains("address")
+        if (node.isEditable && !isSearchLike && (node.isFocused || !node.text.isNullOrEmpty())) allowImage = false
         val active = node.isVisibleToUser && node.isEnabled
         val tap = active && node.isClickable
         val edit = active && node.isEditable

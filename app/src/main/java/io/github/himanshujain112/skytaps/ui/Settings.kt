@@ -144,7 +144,8 @@ private fun MemoryBackupSection() {
                 AppMemory.importAllJson(context, text)
             }.onSuccess { apps ->
                 count = AppMemory.totalEntries(context)
-                Toast.makeText(context, "Imported memory for $apps apps", Toast.LENGTH_SHORT).show()
+                val msg = if (apps > 0) "Imported memory for $apps apps" else "No valid memory entries found (check file is raw JSON)"
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }.onFailure {
                 Toast.makeText(context, "Import failed", Toast.LENGTH_SHORT).show()
             }
@@ -158,7 +159,7 @@ private fun MemoryBackupSection() {
             OutlinedButton(onClick = { exporter.launch("skytaps-memory.json") }, modifier = Modifier.weight(1f)) {
                 Text("Export")
             }
-            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.weight(1f)) {
                 Text("Import")
             }
         }

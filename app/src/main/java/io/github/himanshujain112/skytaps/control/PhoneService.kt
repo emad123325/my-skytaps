@@ -61,6 +61,7 @@ class PhoneService : AccessibilityService() {
     private val activePackage get() = rootInActiveWindow?.packageName?.toString().orEmpty()
     private val toolLock = Mutex()
     private var review: CompletableDeferred<Boolean>? = null
+    @Volatile private var stuckCount = 0
     private var ignoreOwnEventsUntil = 0L
     private var openingApp: String? = null
     private var layoutUntil = 0L
@@ -633,6 +634,7 @@ class PhoneService : AccessibilityService() {
                             .toString()
                     }
                 }
+                stuckCount = 0
                 val observation = turn.observe(after, epoch, conversation.history(after.app), launchSpeech, AppMemory.loadArray(this@PhoneService, after.app))
                 voiceTrace("tool verified ${step.kind}")
                 if (step.kind != Kind.WAIT) result(verifiedAction(step))
@@ -650,6 +652,7 @@ class PhoneService : AccessibilityService() {
                     reason.contains("Wait for a new voice request", true) ||
                     reason.equals("That action was cancelled.", true)
                 if (fatal) {
+                    stuckCount = 0
                     if (epoch == turn.epoch) {
                         interruptTools()
                         handled = true
@@ -657,13 +660,20 @@ class PhoneService : AccessibilityService() {
                     }
                     return@withLock JSONObject().put("error", reason).put("stopped", true).toString()
                 }
-                // Self-recovery: record a concise lesson and give Gemini the fresh screen to adapt instead of stopping!
+                // Self-recovery with strategy escalation: never invent excuses or quit blindly.
+                stuckCount++
                 val recovered = runCatching { readScreen().view }.getOrNull()
                 if (recovered != null) {
                     AppMemory.recordLesson(this@PhoneService, recovered.app, "Avoid failed $action: ${reason.take(80)}")
+                    val hint = when {
+                        stuckCount == 1 -> "Attempt 1 failed ($reason). Do NOT apologize or invent excuses. If a page is loading, call wait first; otherwise inspect this screen and try a different action (tap_xy using the 0..1000 grid, scroll, or back)."
+                        stuckCount == 2 -> "Attempt 2 failed ($reason). Stop retrying the same control! Switch strategy: use tap_xy with exact cyan grid coordinates (0..1000), tap_pair_xy, or press back to take another route."
+                        else -> "Stuck 3+ times on this screen ($reason). Do NOT invent excuses. Either press back to try one different path, or pause cleanly and ask the user ONE short question naming the exact screen and blocker."
+                    }
                     return@withLock JSONObject(turn.refresh(recovered, epoch, conversation.history(recovered.app), launchSpeech, AppMemory.loadArray(this@PhoneService, recovered.app)))
                         .put("lastError", reason)
-                        .put("selfRecovery", "Do NOT stop or apologize. Analyze this screen and try an alternative (tap_xy using the grid, tap_pair_xy, swipe_xy, scroll, or back) to finish the goal.")
+                        .put("stuckAttempt", stuckCount)
+                        .put("selfRecovery", hint)
                         .toString()
                 }
                 JSONObject().put("error", reason).put("retry", "Observe the screen and try an alternative action.").toString()
@@ -889,7 +899,7 @@ class PhoneService : AccessibilityService() {
             if (direct != null) return "Done."
             history.add(before.describe(step))
         }
-        return "Stopped after eight steps. Check the screen before continuing."
+        return "Stopped after 200 steps. Check the screen before continuing."
     }
 
     internal class ChangedTarget(val screen: Screen) : Exception()
@@ -903,9 +913,9 @@ class PhoneService : AccessibilityService() {
         if (step.kind == Kind.SCROLL_TO) return scrollUntil(before, step.text, checkTurn)
         if (step.kind == Kind.NEW_TAB) return newTab(checkTurn)
         if (step.kind == Kind.WAIT) {
-            delay(430)
+            delay(1500)
             checkTurn()
-            return readScreen().view.also { if (it.app != before.app) throw UserNotice("The app changed.") }
+            return readScreen().view
         }
         val bounds = before.items.getOrNull(step.target)?.bounds
         val geminiLive = live && planner.mode.value == Mode.GEMINI_LIVE && !visualPlanning
@@ -996,13 +1006,8 @@ class PhoneService : AccessibilityService() {
         chatApproval.observe(after)
         if (after == current.view && step.kind !in setOf(Kind.TAP_XY, Kind.LONG_PRESS_XY, Kind.SWIPE_XY))
             throw UserNotice("I couldn't verify a change. Stopped to avoid repeating the action.")
-        if (step.kind == Kind.TYPE && after.items.none { it.fieldValue == step.text }) {
-            if (relaxedGameMode) {
-                voiceTrace("type verify relaxed: field value changed or transformed")
-            } else {
-                throw UserNotice("I couldn't verify the new text. Please check it.")
-            }
-        }
+        if (step.kind == Kind.TYPE && !relaxedGameMode && after.items.none { it.fieldValue == step.text })
+            throw UserNotice("I couldn't verify the new text. Please check it.")
         return after
     }
 

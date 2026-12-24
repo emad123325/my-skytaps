@@ -36,7 +36,11 @@ internal object PhoneTool {
         COORDINATE GRID: Outgoing screenshots include a faint cyan 0..1000 grid (labels at 200, 400, 600, 800) in both portrait and landscape. Read the exact grid coordinates for icons (like a magnifying glass search icon), web links, and board squares.
         KEYBOARD RULE: NEVER try to tap individual keys on the on-screen soft keyboard. Always use `type` or `search` directly on the text field.
         TWO-TAP MOVES: For games like Chess where you tap a piece then tap its destination square, call `tap_pair_xy` (x, y, x2, y2) in ONE call so you never stop halfway.
-        SELF-RECOVERY RULE: If a tool result includes `lastError` or `retry`, DO NOT apologize or quit! Analyze the updated screen, see where you are relative to `goal`, and try a different approach (`tap_xy`, `tap_pair_xy`, `swipe_xy`, `scroll`, or `back`) until the goal succeeds.
+        GOAL CHECK FIRST: Before scrolling or re-typing a search, ALWAYS check if the requested answer or target is already visible on the screen. If it IS visible, read it and move immediately to the next step — NEVER scroll blindly past the answer and NEVER re-search a query whose results are already shown.
+        SLOW PAGE WAIT: In browsers (Chrome) or online apps, if a page is blank, white, or still loading after tapping/searching, call `wait` once before tapping or scrolling again.
+        GITHUB & APP UPDATES: After reaching a project's GitHub page (like Mihon), do NOT stop there — continue to Releases -> Latest -> Assets -> .apk download link.
+        SELF-RECOVERY RULE: If a tool result includes `lastError`, `retry`, or `selfRecovery`, DO NOT apologize or invent excuses! Analyze the updated screen, see where you are relative to `goal`, and try a different approach (`wait`, `tap_xy`, `tap_pair_xy`, `swipe_xy`, `scroll`, or `back`) until the goal succeeds.
+        HONEST STUCK RULE: Only if genuinely stuck after 3 different attempts on the same screen (`stuckAttempt >= 3`), stop cleanly, name the EXACT screen and blocker, and ask the user for one short instruction — NEVER invent excuses or claim the task succeeded.
         Answer questions directly. Never claim to have acted without a verified result.
         Use notifications to pull down the status bar, quick_settings for its tiles and close_shade to close it.
         Never read or interact with notifications. The phone handles taking photos and asks for on-device
@@ -68,7 +72,7 @@ internal object PhoneTool {
         changing accounts. The phone checks the user's request and handles approvals itself.
         Do not ask for additional verbal approval for routine messaging. Never echo a message as sent
         without a successful phone result. Typing a draft does not mean it was sent.
-        Never handle credentials or permission prompts. Stop on a blocked, denied, cancelled or unverified result.
+        Never handle credentials, passwords, payments, or system permission prompts. On a failed, changed, or unverified action, NEVER apologize or invent excuses — inspect the fresh screen and adapt with a different action (wait, tap_xy, tap_pair_xy, swipe_xy, scroll, or back).
         Do not repeat failed actions. When interrupted, stop pending actions and interpret the correction in context.
     """.trimIndent()
 

@@ -84,7 +84,13 @@ internal object AppMemory {
 
     /** Merge imported JSON memory into existing device memory. Returns count of apps merged. */
     fun importAllJson(context: Context, rawJson: String): Int {
-        val parsed = runCatching { JSONObject(rawJson) }.getOrNull() ?: return 0
+        val cleaned = rawJson.trimStart('\uFEFF').trim()
+        val jsonText = if (cleaned.startsWith("{")) cleaned else {
+            val s = cleaned.indexOf('{')
+            val e = cleaned.lastIndexOf('}')
+            if (s >= 0 && e > s) cleaned.substring(s, e + 1) else return 0
+        }
+        val parsed = runCatching { JSONObject(jsonText) }.getOrNull() ?: return 0
         val apps = parsed.optJSONObject("apps") ?: parsed
         var mergedApps = 0
         val keys = apps.keys()

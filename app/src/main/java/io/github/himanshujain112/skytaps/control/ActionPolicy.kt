@@ -22,6 +22,13 @@ private fun Item.evidence(): String {
 
 private fun terms(vararg patterns: String) = Regex("\\b(?:${patterns.joinToString("|")})\\b")
 
+private val blockedCredentials = terms(
+    "pass ?(?:word|code|key|phrase)s?", "m?pin", "otp", "one time (?:password|code|pin)",
+    "(?:verification|security|recovery|backup|authentication|login|sms) code", "cvv", "cvc",
+    "2fa", "two factor", "authenticator", "credentials?", "(?:secret|api) key", "seed phrase",
+    "log ?in", "sign ?in", "biometric", "fingerprint", "unlock"
+)
+private val permissionPrompt = terms("permissions?", "while using the app", "only this time", "grant access")
 private val blocked = terms(
     "pass ?(?:word|code|key|phrase)s?", "m?pin", "otp", "one time (?:password|code|pin)",
     "(?:verification|security|recovery|backup|authentication|login|sms) code", "cvv", "cvc",
@@ -84,7 +91,10 @@ internal fun decide(step: Step, screen: Screen, modelSensitive: Boolean = step.s
     val item = screen.items.getOrNull(step.target) ?: return Decision.BLOCK
     val target = item.evidence()
     val app = words(screen.app)
-    if (protectedApp.containsMatchIn(app) || blocked.containsMatchIn(target)) return Decision.BLOCK
+    val isBlockedTarget = blockedCredentials.containsMatchIn(target) ||
+        (permissionPrompt.containsMatchIn(target) && (!relaxedGameMode || protectedApp.containsMatchIn(app))) ||
+        (!relaxedGameMode && blocked.containsMatchIn(target))
+    if (protectedApp.containsMatchIn(app) || isBlockedTarget) return Decision.BLOCK
     if (step.kind == Kind.LONG_PRESS && !relaxedGameMode) return Decision.REVIEW
     if (step.kind == Kind.TAP && item.label.isBlank() && item.viewId.isBlank() && !relaxedGameMode) return Decision.REVIEW
 
@@ -92,7 +102,8 @@ internal fun decide(step: Step, screen: Screen, modelSensitive: Boolean = step.s
     if (isChrome(screen.app) && item.editable && item.viewId == "${screen.app}:id/url_bar") return ordinary
     if (item.editable && search.containsMatchIn(target)) return ordinary
     val toggle = item.state == "checked" || item.state == "unchecked"
-    val generic = label in ambiguous || label.all { it.isDigit() } || toggle
+    val isRelaxedAction = relaxedGameMode && label in setOf("enable", "disable", "update")
+    val generic = (label in ambiguous && !isRelaxedAction) || label.all { it.isDigit() } || toggle
     if (!item.editable && !generic) {
         return if (consequential.containsMatchIn(target)) Decision.REVIEW else ordinary
     }
@@ -101,7 +112,9 @@ internal fun decide(step: Step, screen: Screen, modelSensitive: Boolean = step.s
     val context = screen.items.asSequence()
         .filter { !it.clickable || it.editable }
         .joinToString(" | ") { it.evidence() }
-    if (blocked.containsMatchIn(context)) return Decision.BLOCK
+    val isBlockedContext = blockedCredentials.containsMatchIn(context) ||
+        (permissionPrompt.containsMatchIn(context) && blocked.containsMatchIn(target))
+    if (isBlockedContext) return Decision.BLOCK
     if (item.editable && step.kind == Kind.TAP) return ordinary
     if (riskyContext.containsMatchIn("$app | $target | $context")) return Decision.REVIEW
     if (!item.editable && consequential.containsMatchIn("$target | $context")) return Decision.REVIEW
