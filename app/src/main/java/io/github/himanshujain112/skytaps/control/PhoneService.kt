@@ -445,7 +445,7 @@ class PhoneService : AccessibilityService() {
                 }
                 history.add(page.describe(action))
             }
-            throw UserNotice("I paused after eight steps.")
+            throw UserNotice("I paused after $budget steps.")
         } finally {
             visualPlanning = false
         }
@@ -648,7 +648,7 @@ class PhoneService : AccessibilityService() {
                     reason.contains("Task stopped", true) ||
                     reason.contains("Two hundred steps", true) ||
                     reason.contains("Wait for a new voice request", true) ||
-                    reason.contains("cancelled", true)
+                    reason.equals("That action was cancelled.", true)
                 if (fatal) {
                     if (epoch == turn.epoch) {
                         interruptTools()
@@ -996,8 +996,13 @@ class PhoneService : AccessibilityService() {
         chatApproval.observe(after)
         if (after == current.view && step.kind !in setOf(Kind.TAP_XY, Kind.LONG_PRESS_XY, Kind.SWIPE_XY))
             throw UserNotice("I couldn't verify a change. Stopped to avoid repeating the action.")
-        if (step.kind == Kind.TYPE && after.items.none { it.fieldValue == step.text })
-            throw UserNotice("I couldn't verify the new text. Please check it.")
+        if (step.kind == Kind.TYPE && after.items.none { it.fieldValue == step.text }) {
+            if (relaxedGameMode) {
+                voiceTrace("type verify relaxed: field value changed or transformed")
+            } else {
+                throw UserNotice("I couldn't verify the new text. Please check it.")
+            }
+        }
         return after
     }
 
