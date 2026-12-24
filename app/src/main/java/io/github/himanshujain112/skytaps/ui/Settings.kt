@@ -1,6 +1,10 @@
 package io.github.himanshujain112.skytaps.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.himanshujain112.skytaps.control.AppMemory
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -112,6 +116,51 @@ private fun ApiSettings(connection: Connection) {
             }
             Text("Computer Use sends eligible screenshots and commands to a separate Gemini model for complex tasks. Extra API charges apply.",
                 color = Subtle, fontSize = 13.sp)
+        }
+    }
+    MemoryBackupSection()
+}
+
+@Composable
+private fun MemoryBackupSection() {
+    val context = LocalContext.current
+    var count by remember { mutableIntStateOf(AppMemory.totalEntries(context)) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = AppMemory.exportAllJson(context)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }.onSuccess {
+                Toast.makeText(context, "Memory exported", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+                AppMemory.importAllJson(context, text)
+            }.onSuccess { apps ->
+                count = AppMemory.totalEntries(context)
+                Toast.makeText(context, "Imported memory for $apps apps", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Import failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Memory & Learning ($count saved)", fontWeight = FontWeight.SemiBold, color = Ink)
+        Text("Export or import skytaps-memory.json so learned spots, notes, and lessons survive app updates.",
+            color = Subtle, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { exporter.launch("skytaps-memory.json") }, modifier = Modifier.weight(1f)) {
+                Text("Export")
+            }
+            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.weight(1f)) {
+                Text("Import")
+            }
         }
     }
 }

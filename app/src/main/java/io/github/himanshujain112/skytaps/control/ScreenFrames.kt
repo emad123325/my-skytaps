@@ -2,6 +2,9 @@ package io.github.himanshujain112.skytaps.control
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.view.Display
@@ -80,13 +83,53 @@ private fun AccessibilityService.ScreenshotResult.encode(): String? {
         val image = hardware.scale((hardware.width * scale).roundToInt().coerceAtLeast(1),
             (hardware.height * scale).roundToInt().coerceAtLeast(1), true)
         try {
-            val out = ByteArrayOutputStream()
-            if (!image.compress(Bitmap.CompressFormat.JPEG, 52, out) || out.size() > 380_000) return null
-            return Base64.getEncoder().encodeToString(out.toByteArray())
+            val gridded = image.withCoordinateGrid()
+            try {
+                val out = ByteArrayOutputStream()
+                if (!gridded.compress(Bitmap.CompressFormat.JPEG, 52, out) || out.size() > 380_000) return null
+                return Base64.getEncoder().encodeToString(out.toByteArray())
+            } finally {
+                if (gridded !== image) gridded.recycle()
+            }
         } finally {
             if (image !== hardware) image.recycle()
         }
     } finally {
         hardware.recycle()
     }
+}
+
+/** Draws a subtle normalized 0..1000 coordinate grid on the outgoing JPEG copy only (never on the user screen). */
+private fun Bitmap.withCoordinateGrid(): Bitmap {
+    val copy = copy(Bitmap.Config.ARGB_8888, true) ?: return this
+    val canvas = Canvas(copy)
+    val w = copy.width.toFloat()
+    val h = copy.height.toFloat()
+    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(72, 0, 220, 255)
+        strokeWidth = 1.2f
+    }
+    val labelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(120, 0, 0, 0)
+    }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(220, 255, 255, 255)
+        textSize = (minOf(w, h) * 0.026f).coerceIn(11f, 20f)
+    }
+    for (v in 100..900 step 100) {
+        val gx = (v / 1000f) * w
+        val gy = (v / 1000f) * h
+        canvas.drawLine(gx, 0f, gx, h, linePaint)
+        canvas.drawLine(0f, gy, w, gy, linePaint)
+        val tag = v.toString()
+        val tw = textPaint.measureText(tag)
+        val th = textPaint.textSize
+        if (v % 200 == 0) {
+            canvas.drawRect(gx + 2f, 2f, gx + tw + 6f, th + 5f, labelBg)
+            canvas.drawText(tag, gx + 4f, th + 2f, textPaint)
+            canvas.drawRect(2f, gy - th, tw + 6f, gy + 2f, labelBg)
+            canvas.drawText(tag, 4f, gy - 1f, textPaint)
+        }
+    }
+    return copy
 }

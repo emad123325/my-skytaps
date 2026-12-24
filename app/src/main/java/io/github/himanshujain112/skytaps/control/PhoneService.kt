@@ -546,6 +546,24 @@ class PhoneService : AccessibilityService() {
                     val updated = AppMemory.loadArray(this@PhoneService, screen.app)
                     return@withLock JSONObject().put("deleted", removed).put("app", screen.app).put("savedMemory", updated).toString()
                 }
+                if (action == "tap_pair_xy") {
+                    turn.bumpStep()
+                    val x1 = arguments.index("x")?.coerceIn(0, 1000) ?: throw UserNotice("Missing x for tap_pair_xy.")
+                    val y1 = arguments.index("y")?.coerceIn(0, 1000) ?: throw UserNotice("Missing y for tap_pair_xy.")
+                    val x2 = arguments.index("x2")?.coerceIn(0, 1000) ?: throw UserNotice("Missing x2 for tap_pair_xy.")
+                    val y2 = arguments.index("y2")?.coerceIn(0, 1000) ?: throw UserNotice("Missing y2 for tap_pair_xy.")
+                    overlay.busy("Move…", ::stop)
+                    dispatchCoordinateGesture(Step(Kind.TAP_XY, x = x1, y = y1, durationMs = 60))
+                    delay(180)
+                    turn.check(epoch)
+                    dispatchCoordinateGesture(Step(Kind.TAP_XY, x = x2, y = y2, durationMs = 60))
+                    delay(180)
+                    turn.check(epoch)
+                    val afterPair = readScreen().view
+                    val obs = turn.observe(afterPair, epoch, conversation.history(afterPair.app), launchSpeech, AppMemory.loadArray(this@PhoneService, afterPair.app))
+                    result("Done.")
+                    return@withLock obs
+                }
                 if (action == "multi_touch") {
                     turn.bumpStep()
                     val strokes = arguments.optJSONArray("strokes") ?: throw UserNotice("Missing strokes for multi_touch.")
@@ -623,14 +641,32 @@ class PhoneService : AccessibilityService() {
                 if (live && epoch == turn.epoch && !confirmingPhoto) interruptTools()
                 throw cancelled
             } catch (e: Exception) {
-                voiceTrace("tool stopped ${e.javaClass.simpleName}")
-                val reason = (e as? UserNotice)?.message ?: "Couldn't safely perform that action."
-                if (epoch == turn.epoch) {
-                    interruptTools()
-                    handled = true
-                    result(reason)
+                voiceTrace("tool recoverable ${e.javaClass.simpleName}")
+                val reason = (e as? UserNotice)?.message ?: "Action did not work on this control."
+                val fatal = reason.contains("Unlock your phone", true) ||
+                    reason.contains("credentials", true) ||
+                    reason.contains("Task stopped", true) ||
+                    reason.contains("Two hundred steps", true) ||
+                    reason.contains("Wait for a new voice request", true) ||
+                    reason.contains("cancelled", true)
+                if (fatal) {
+                    if (epoch == turn.epoch) {
+                        interruptTools()
+                        handled = true
+                        result(reason)
+                    }
+                    return@withLock JSONObject().put("error", reason).put("stopped", true).toString()
                 }
-                JSONObject().put("error", reason).put("stopped", true).toString()
+                // Self-recovery: record a concise lesson and give Gemini the fresh screen to adapt instead of stopping!
+                val recovered = runCatching { readScreen().view }.getOrNull()
+                if (recovered != null) {
+                    AppMemory.recordLesson(this@PhoneService, recovered.app, "Avoid failed $action: ${reason.take(80)}")
+                    return@withLock JSONObject(turn.refresh(recovered, epoch, conversation.history(recovered.app), launchSpeech, AppMemory.loadArray(this@PhoneService, recovered.app)))
+                        .put("lastError", reason)
+                        .put("selfRecovery", "Do NOT stop or apologize. Analyze this screen and try an alternative (tap_xy using the grid, tap_pair_xy, swipe_xy, scroll, or back) to finish the goal.")
+                        .toString()
+                }
+                JSONObject().put("error", reason).put("retry", "Observe the screen and try an alternative action.").toString()
             }
         }
     }

@@ -24,7 +24,7 @@ internal interface RealtimeEvents {
 
 internal object PhoneTool {
     const val NAME = "phone"
-    val actions = listOf("observe", "tap", "tap_xy", "long_press_xy", "swipe_xy", "multi_touch", "save_spot", "delete_spot", "type", "search", "up", "down", "launch", "back", "home",
+    val actions = listOf("observe", "tap", "tap_xy", "tap_pair_xy", "long_press_xy", "swipe_xy", "multi_touch", "save_spot", "delete_spot", "type", "search", "up", "down", "launch", "back", "home",
         "scroll_until", "new_tab", "long_press", "wait", "recents", "notifications", "quick_settings", "close_shade")
     const val description = "Observe Android controls or perform one action (by Accessibility ID or normalized x/y coordinates 0..1000) on the screen."
     val instructions = """
@@ -32,7 +32,11 @@ internal object PhoneTool {
         For phone commands, call the phone tool before speaking. You can operate this device with that tool.
         CRITICAL MULTI-STEP RULE: For multi-step requests (e.g. open app -> tap search -> type query -> open result), keep calling the phone tool silently step by step until EVERY step of the user's goal is finished. Do NOT stop after one step and do NOT speak until the entire goal is complete or truly blocked.
         GAMES & PLAY STORE ALLOWED: You ARE explicitly allowed to play games (e.g. Chess, Free Fire, casual games) and to open Google Play Store, search for free apps/games, and tap Install/Download buttons. If an Accessibility control is missing or unlabeled (Play Store icons, game buttons, chess board), use the live screen image and tap_xy, swipe_xy, long_press_xy, or multi_touch immediately instead of refusing.
-        APP MEMORY: Each observe result may include `savedMemory` (saved button coordinates and notes for the current app). Use them when available. When you discover a useful game button or the user asks you to remember a position, call `save_spot`.
+        APP MEMORY & SELF-LEARNING: Each observe result may include `savedMemory` (saved button coordinates, notes, and lessons learned from past mistakes — persisted across app restarts). ALWAYS read and apply `savedMemory`. When you learn a working button coordinate (e.g. search icon, install button, game button) or fix a mistake, call `save_spot` so you remember it permanently.
+        COORDINATE GRID: Outgoing screenshots include a faint cyan 0..1000 grid (labels at 200, 400, 600, 800) in both portrait and landscape. Read the exact grid coordinates for icons (like a magnifying glass search icon), web links, and board squares.
+        KEYBOARD RULE: NEVER try to tap individual keys on the on-screen soft keyboard. Always use `type` or `search` directly on the text field.
+        TWO-TAP MOVES: For games like Chess where you tap a piece then tap its destination square, call `tap_pair_xy` (x, y, x2, y2) in ONE call so you never stop halfway.
+        SELF-RECOVERY RULE: If a tool result includes `lastError` or `retry`, DO NOT apologize or quit! Analyze the updated screen, see where you are relative to `goal`, and try a different approach (`tap_xy`, `tap_pair_xy`, `swipe_xy`, `scroll`, or `back`) until the goal succeeds.
         Answer questions directly. Never claim to have acted without a verified result.
         Use notifications to pull down the status bar, quick_settings for its tiles and close_shade to close it.
         Never read or interact with notifications. The phone handles taking photos and asks for on-device
@@ -78,8 +82,8 @@ internal object PhoneTool {
             .put("text", field("string", "App name for launch, text for type, query for search or label/top/bottom/footer for scroll_until."))
             .put("x", field("integer", "Normalized X coordinate (0..1000) for tap_xy, long_press_xy, swipe_xy start."))
             .put("y", field("integer", "Normalized Y coordinate (0..1000) for tap_xy, long_press_xy, swipe_xy start."))
-            .put("x2", field("integer", "Normalized end X coordinate (0..1000) for swipe_xy."))
-            .put("y2", field("integer", "Normalized end Y coordinate (0..1000) for swipe_xy."))
+            .put("x2", field("integer", "Normalized end/second X coordinate (0..1000) for swipe_xy or tap_pair_xy."))
+            .put("y2", field("integer", "Normalized end/second Y coordinate (0..1000) for swipe_xy or tap_pair_xy."))
             .put("duration_ms", field("integer", "Duration in milliseconds for long_press_xy (default 600) or swipe_xy (default 300)."))
             .put("name", field("string", "Spot/memory label for save_spot or delete_spot (e.g. jump, fire, joystick)."))
             .put("strokes", JSONObject().put("type", "array").put("description", "Up to 5 simultaneous touch strokes for multi_touch. Each item: {x, y, x2, y2, start_ms, duration_ms} with normalized coords 0..1000.").put("items", JSONObject().put("type", "object")))
