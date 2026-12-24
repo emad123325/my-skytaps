@@ -409,7 +409,7 @@ class PhoneService : AccessibilityService() {
 
     private class RemainingGoal(val text: String) : Exception()
 
-    private suspend fun visualTask(goal: String, choice: GeminiVision, guard: () -> Unit, budget: Int = 8): String? {
+    private suspend fun visualTask(goal: String, choice: GeminiVision, guard: () -> Unit, budget: Int = 100): String? {
         if (goal.length > 600 || choice.model == null) return null
         val history = conversation.history(activePackage).toMutableList()
         var acted = false
@@ -436,7 +436,7 @@ class PhoneService : AccessibilityService() {
                     if (!acted) throw UserNotice("I couldn’t verify a phone action.")
                     return "Done."
                 }
-                if (action.kind == Kind.WAIT && ++waits > 2) throw UserNotice("The page is still loading.")
+                if (action.kind == Kind.WAIT && ++waits > 8) throw UserNotice("The page is still loading.")
                 val next = act(page, action, guard)
                 if (action.kind != Kind.WAIT) {
                     acted = true
@@ -499,24 +499,26 @@ class PhoneService : AccessibilityService() {
                     voiceTrace("tool reused direct task")
                     return@withLock turn.finish(localResult.toString(), epoch, directKind)
                 }
-                if (action == "launch" && !turn.hasActed && launchSpeech.isNotBlank() &&
-                    (!arguments.has("sensitive") || arguments.opt("sensitive") == false) && arguments.opt("text") is String) {
-                    val request = arguments.getString("text")
+                if (action == "launch" && arguments.opt("text") is String) {
+                    val request = arguments.getString("text").trim()
                     if (request.isBlank() || request.length > 80 || request.any { it.isISOControl() })
                         throw UserNotice("Invalid app name.")
-                    val candidate = resolveApp(request, apps?.await()?.keys?.toList().orEmpty(), true)
-                    if (candidate == null || !candidate.mentionedIn(launchSpeech)) {
-                        val page = readScreen().view
-                        return@withLock turn.refresh(page, epoch, conversation.history(page.app))
-                    }
                     val opened = openApp(request, spoken = true) { turn.check(epoch) }
-                        ?: throw UserNotice("I couldn’t match that app name.")
+                    if (opened == null) {
+                        val page = readScreen().view
+                        return@withLock JSONObject(turn.refresh(page, epoch, conversation.history(page.app), launchSpeech, AppMemory.loadArray(this@PhoneService, page.app)))
+                            .put("note", "Could not launch directly by that name. Try searching visually with swipe_xy/tap_xy or calling launch with the English app name.")
+                            .toString()
+                    }
                     turn.check(epoch)
                     turn.launched(epoch)
                     conversation.remember(activePackage, Step(Kind.OPEN, text = opened))
                     result("Opened $opened.")
-                    return@withLock JSONObject().put("opened", opened)
-                        .put("next", "Observe the new screen if the user requested more steps.").toString()
+                    delay(450)
+                    val newPage = readScreen().view
+                    return@withLock JSONObject(turn.observe(newPage, epoch, conversation.history(newPage.app), launchSpeech, AppMemory.loadArray(this@PhoneService, newPage.app)))
+                        .put("opened", opened)
+                        .toString()
                 }
                 if (action in setOf("notifications", "quick_settings", "close_shade")) {
                     val requested = deviceCommand(launchSpeech)
@@ -527,7 +529,35 @@ class PhoneService : AccessibilityService() {
                     return@withLock turn.finish(JSONObject().put("completed", true).put("result", outcome).toString(), epoch, requested.kind)
                 }
                 val screen = readScreen().view
-                if (action == "observe") return@withLock turn.observe(screen, epoch, conversation.history(screen.app))
+                val appMem = AppMemory.loadArray(this@PhoneService, screen.app)
+                if (action == "observe") return@withLock turn.observe(screen, epoch, conversation.history(screen.app), launchSpeech, appMem)
+                if (action == "save_spot") {
+                    val name = arguments.optString("name", "").trim()
+                    val sx = arguments.optInt("x", -1)
+                    val sy = arguments.optInt("y", -1)
+                    val note = arguments.optString("text", "")
+                    AppMemory.saveSpot(this@PhoneService, screen.app, name, sx, sy, note)
+                    val updated = AppMemory.loadArray(this@PhoneService, screen.app)
+                    return@withLock JSONObject().put("saved", true).put("app", screen.app).put("savedMemory", updated).toString()
+                }
+                if (action == "delete_spot") {
+                    val name = arguments.optString("name", "").trim()
+                    val removed = AppMemory.deleteSpot(this@PhoneService, screen.app, name)
+                    val updated = AppMemory.loadArray(this@PhoneService, screen.app)
+                    return@withLock JSONObject().put("deleted", removed).put("app", screen.app).put("savedMemory", updated).toString()
+                }
+                if (action == "multi_touch") {
+                    turn.bumpStep()
+                    val strokes = arguments.optJSONArray("strokes") ?: throw UserNotice("Missing strokes for multi_touch.")
+                    overlay.busy("Multi-touch…", ::stop)
+                    dispatchMultiTouch(strokes)
+                    delay(120)
+                    turn.check(epoch)
+                    val afterMt = readScreen().view
+                    val obs = turn.observe(afterMt, epoch, conversation.history(afterMt.app), launchSpeech, AppMemory.loadArray(this@PhoneService, afterMt.app))
+                    result("Done.")
+                    return@withLock obs
+                }
                 if (action in setOf("tap_xy", "long_press_xy", "swipe_xy")) {
                     val xyStep = turn.consumeCoordinate(arguments, screen, epoch)
                     val decision = decide(xyStep, screen)
@@ -537,14 +567,14 @@ class PhoneService : AccessibilityService() {
                     delay(120)
                     turn.check(epoch)
                     val afterXy = readScreen().view
-                    val obs = turn.observe(afterXy, epoch, conversation.history(afterXy.app))
+                    val obs = turn.observe(afterXy, epoch, conversation.history(afterXy.app), launchSpeech, AppMemory.loadArray(this@PhoneService, afterXy.app))
                     result("Done.")
                     return@withLock obs
                 }
                 val step = turn.initialNavigation(arguments, screen, epoch) ?: run {
                     if (turn.requiresObservation(arguments, screen)) {
                         voiceTrace("tool needs current controls")
-                        return@withLock turn.refresh(screen, epoch, conversation.history(screen.app))
+                        return@withLock turn.refresh(screen, epoch, conversation.history(screen.app), launchSpeech, appMem)
                     }
                     turn.consume(arguments, screen)
                 }
@@ -585,7 +615,7 @@ class PhoneService : AccessibilityService() {
                             .toString()
                     }
                 }
-                val observation = turn.observe(after, epoch, conversation.history(after.app))
+                val observation = turn.observe(after, epoch, conversation.history(after.app), launchSpeech, AppMemory.loadArray(this@PhoneService, after.app))
                 voiceTrace("tool verified ${step.kind}")
                 if (step.kind != Kind.WAIT) result(verifiedAction(step))
                 observation
@@ -912,6 +942,7 @@ class PhoneService : AccessibilityService() {
         ignoreOwnEventsUntil = SystemClock.uptimeMillis() + 760
         when (step.kind) {
             Kind.HOME, Kind.BACK, Kind.RECENTS -> navigate(step.kind)
+            Kind.TAP_XY, Kind.LONG_PRESS_XY, Kind.SWIPE_XY -> dispatchCoordinateGesture(step)
             Kind.OPEN -> if (openApp(step.text, spoken = live) { checkTurn(); checkScreen(before) } == null)
                 throw UserNotice("No unique app named ${step.text}.")
             else -> perform(current.controls[resolved], step)
@@ -970,6 +1001,40 @@ class PhoneService : AccessibilityService() {
         }, null)
         if (!dispatched) throw UserNotice("Gesture could not be dispatched.")
         withTimeoutOrNull(duration + 2000L) { done.await() }
+    }
+
+    private suspend fun dispatchMultiTouch(strokes: org.json.JSONArray) {
+        val metrics = resources.displayMetrics
+        val w = metrics.widthPixels.coerceAtLeast(1).toFloat()
+        val h = metrics.heightPixels.coerceAtLeast(1).toFloat()
+        val builder = GestureDescription.Builder()
+        var maxEnd = 0L
+        val count = strokes.length().coerceAtMost(5)
+        if (count == 0) throw UserNotice("No strokes provided.")
+        for (i in 0 until count) {
+            val s = strokes.optJSONObject(i) ?: continue
+            val sx = (s.optInt("x", 0).coerceIn(0, 1000) / 1000f) * w
+            val sy = (s.optInt("y", 0).coerceIn(0, 1000) / 1000f) * h
+            val x2 = s.optInt("x2", s.optInt("x", 0)).coerceIn(0, 1000)
+            val y2 = s.optInt("y2", s.optInt("y", 0)).coerceIn(0, 1000)
+            val startMs = s.optLong("start_ms", 0L).coerceIn(0L, 4000L)
+            val durationMs = s.optLong("duration_ms", 250L).coerceIn(20L, 5000L)
+            val path = Path().apply {
+                moveTo(sx, sy)
+                if (x2 != s.optInt("x", 0) || y2 != s.optInt("y", 0)) {
+                    lineTo((x2 / 1000f) * w, (y2 / 1000f) * h)
+                }
+            }
+            builder.addStroke(GestureDescription.StrokeDescription(path, startMs, durationMs))
+            if (startMs + durationMs > maxEnd) maxEnd = startMs + durationMs
+        }
+        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val dispatched = dispatchGesture(builder.build(), object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { done.complete(true) }
+            override fun onCancelled(gestureDescription: GestureDescription?) { done.complete(false) }
+        }, null)
+        if (!dispatched) throw UserNotice("Multi-touch gesture could not be dispatched.")
+        withTimeoutOrNull(maxEnd + 2000L) { done.await() }
     }
 
     private fun navigate(kind: Kind) {

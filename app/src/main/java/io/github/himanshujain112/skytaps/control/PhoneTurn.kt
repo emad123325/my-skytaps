@@ -11,6 +11,12 @@ internal class PhoneTurn(private val clock: () -> Long) {
     private var expires = 0L
     private var count = 0
     private var refreshes = 0
+    val stepCount get() = count
+    fun bumpStep(): Int {
+        if (++count > 200) throw UserNotice("Two hundred steps reached. Wait for another command.")
+        refreshes = 0
+        return count
+    }
     private var terminal: String? = null
     private var completedAction: String? = null
     private var terminalUntil = 0L
@@ -96,9 +102,9 @@ internal class PhoneTurn(private val clock: () -> Long) {
 
     fun launched(expected: Int) {
         check(expected)
-        check(!hasActed)
         snapshot = null
-        count++
+        if (++count > 200) throw UserNotice("Two hundred steps reached. Wait for another command.")
+        refreshes = 0
     }
 
     fun continueFrom(screen: Screen, expected: Int, completed: Int, remaining: List<String>, history: List<String>): String {
@@ -113,26 +119,29 @@ internal class PhoneTurn(private val clock: () -> Long) {
             .toString()
     }
 
-    fun observe(screen: Screen, expected: Int, history: List<String> = emptyList()): String {
+    fun observe(screen: Screen, expected: Int, history: List<String> = emptyList(), goal: String = "", memory: JSONArray? = null): String {
         check(expected)
         snapshot = screen
-        return screen.observation().put("revision", ++revision).apply {
+        return screen.observation().put("revision", ++revision).put("step", count).put("maxSteps", 200).apply {
             if (history.isNotEmpty()) put("recentActions", JSONArray(history))
+            if (goal.isNotBlank()) {
+                put("goal", goal.take(300))
+                put("next", "If this goal is NOT fully finished yet, call the phone tool again IMMEDIATELY without speaking.")
+            }
+            if (memory != null && memory.length() > 0) put("savedMemory", memory)
         }.toString()
     }
 
     fun requiresObservation(arguments: JSONObject, screen: Screen): Boolean {
         check(epoch)
         val last = snapshot
-        if (last != null && (screen.app != last.app || screen.window != last.window))
-            throw UserNotice("The active window changed. Ask again to continue.")
         return last != screen || arguments.index("revision") != revision
     }
 
-    fun refresh(screen: Screen, expected: Int, history: List<String> = emptyList()): String {
-        if (++refreshes > 3) throw UserNotice("The screen is still changing. Try again when it settles.")
-        return JSONObject(observe(screen, expected, history))
-            .put("retry", "No action was taken. Reconsider the target using these updated controls and revision.").toString()
+    fun refresh(screen: Screen, expected: Int, history: List<String> = emptyList(), goal: String = "", memory: JSONArray? = null): String {
+        if (++refreshes > 12) throw UserNotice("The screen is still changing. Try again when it settles.")
+        return JSONObject(observe(screen, expected, history, goal, memory))
+            .put("retry", "No action was taken. Screen updated. Continue toward the goal using the new controls and revision.").toString()
     }
 
     fun consume(arguments: JSONObject, screen: Screen): Step {

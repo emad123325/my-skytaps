@@ -6,14 +6,18 @@ import java.text.Normalizer
 internal data class AppName(val label: String, val packageName: String)
 
 private val launcherAliases = mapOf(
-    "com.android.chrome" to listOf("chrome", "google chrome", "chrome browser"),
-    "com.instagram.android" to listOf("instagram", "insta gram", "insta"),
-    "com.google.android.youtube" to listOf("youtube", "youtube app"),
-    "com.android.vending" to listOf("play store", "google play", "google play store"),
-    "com.google.android.apps.maps" to listOf("maps", "google maps"),
-    "com.google.android.gm" to listOf("gmail", "google mail"),
-    "com.google.android.googlequicksearchbox" to listOf("google", "google search"),
-    "com.whatsapp" to listOf("whatsapp", "whats app")
+    "com.android.chrome" to listOf("chrome", "google chrome", "chrome browser", "كروم", "جوجل كروم", "قوقل كروم"),
+    "com.instagram.android" to listOf("instagram", "insta gram", "insta", "انستقرام", "انستغرام", "انستا"),
+    "com.google.android.youtube" to listOf("youtube", "youtube app", "يوتيوب"),
+    "com.android.vending" to listOf("play store", "google play", "google play store", "متجر بلاي", "جوجل بلاي", "قوقل بلاي", "سوق بلاي", "المتجر"),
+    "com.google.android.apps.maps" to listOf("maps", "google maps", "خرائط", "خرائط جوجل", "الخرائط"),
+    "com.google.android.gm" to listOf("gmail", "google mail", "جيميل", "البريد"),
+    "com.google.android.googlequicksearchbox" to listOf("google", "google search", "جوجل", "قوقل"),
+    "com.whatsapp" to listOf("whatsapp", "whats app", "واتساب", "واتس اب", "الواتس"),
+    "com.dts.freefireth" to listOf("free fire", "freefire", "فري فاير"),
+    "com.dts.freefiremax" to listOf("free fire max", "freefire max", "فري فاير ماكس"),
+    "com.android.settings" to listOf("settings", "الإعدادات", "الاعدادات", "اعدادات"),
+    "com.google.android.calculator" to listOf("calculator", "الحاسبة", "حاسبة", "الة حاسبة")
 )
 
 private val separators = Regex("[^\\p{L}\\p{N}]+")
